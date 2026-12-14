@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { ChevronLeft, ChevronRight, Plus, Flag, FileText, BookCheck, ArrowDown, Sparkles } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus, Flag, FileText, BookCheck, ArrowDown, Sparkles, CalendarRange } from 'lucide-react';
 import MonthView from './MonthView';
 import WeekView from './WeekView';
 import DayView from './DayView';
@@ -12,6 +12,10 @@ import {
   toDateString,
   parseDateString,
   formatThaiDate,
+  formatThaiWeekRange,
+  getSchoolWeekMonthGrid,
+  getSemesterWeekInfo,
+  getSemesterWeeksList,
   jsDayToThaiDay
 } from '../../utils/dateUtils';
 import {
@@ -48,7 +52,11 @@ export default function TeachingCalendar({
 
     const todayStr = toDateString(today);
     if (semester && (todayStr < semester.startDate || todayStr > semester.endDate)) {
-      return parseDateString(semester.startDate);
+      const start = parseDateString(semester.startDate);
+      const startJsDay = start.getDay();
+      if (startJsDay === 6) start.setDate(start.getDate() + 2);
+      if (startJsDay === 0) start.setDate(start.getDate() + 1);
+      return start;
     }
     return today;
   });
@@ -181,16 +189,61 @@ export default function TeachingCalendar({
     setIsMultiDayModalOpen(true);
   };
 
+  // Academic week calculations relative to active semester
+  const semesterWeeks = useMemo(() => getSemesterWeeksList(semester), [semester]);
+
+  const currentWeekInfo = useMemo(
+    () => getSemesterWeekInfo(currentDateStr, semester),
+    [currentDateStr, semester]
+  );
+
+  const monthWeekRange = useMemo(() => {
+    if (!semester || semesterWeeks.length === 0) return null;
+    const gridDays = getSchoolWeekMonthGrid(currentYear, currentMonth);
+    const weekNums = [];
+    for (let i = 0; i < gridDays.length; i += 5) {
+      const info = getSemesterWeekInfo(gridDays[i]?.dateString, semester);
+      if (info?.isInSemester && info.weekNumber) {
+        weekNums.push(info.weekNumber);
+      }
+    }
+    if (weekNums.length === 0) return null;
+    return {
+      min: Math.min(...weekNums),
+      max: Math.max(...weekNums),
+      total: semesterWeeks.length,
+    };
+  }, [currentYear, currentMonth, semester, semesterWeeks]);
+
+  const handleSelectWeek = (weekStartDateStr) => {
+    if (!weekStartDateStr) return;
+    setCurrentDate(parseDateString(weekStartDateStr));
+    setCalendarView('week');
+  };
+
+  const handleJumpToWeek = (weekNumberStr) => {
+    const num = Number(weekNumberStr);
+    const target = semesterWeeks.find((w) => w.weekNumber === num);
+    if (!target) return;
+    setCurrentDate(parseDateString(target.startDateStr));
+  };
+
   // Format header title according to current view
   const headerTitle = useMemo(() => {
     if (calendarView === 'month') {
       return `${THAI_MONTHS_FULL[currentMonth]} พ.ศ. ${currentYear + 543}`;
     }
     if (calendarView === 'week') {
-      return `สัปดาห์ที่ ${formatThaiDate(currentDateStr, 'short')}`;
+      if (currentWeekInfo?.isInSemester) {
+        return `สัปดาห์ที่ ${currentWeekInfo.weekNumber} / ${currentWeekInfo.totalWeeks}`;
+      }
+      if (currentWeekInfo) {
+        return `สัปดาห์ ${formatThaiWeekRange(currentWeekInfo.weekStartStr, currentWeekInfo.weekEndStr)}`;
+      }
+      return `สัปดาห์ ${formatThaiDate(currentDateStr, 'short')}`;
     }
     return formatThaiDate(currentDateStr, 'withDay');
-  }, [calendarView, currentMonth, currentYear, currentDateStr]);
+  }, [calendarView, currentMonth, currentYear, currentDateStr, currentWeekInfo]);
 
   return (
     <div className="space-y-4">
@@ -199,7 +252,7 @@ export default function TeachingCalendar({
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
         
         {/* Navigation & Title */}
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center bg-slate-100 dark:bg-slate-800 rounded-xl p-1 border border-slate-200 dark:border-slate-700">
             <button
               onClick={handlePrev}
@@ -223,13 +276,95 @@ export default function TeachingCalendar({
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
-            <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
-              {headerTitle}
-            </h2>
-            <span className="hidden sm:inline-block text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 px-2 py-0.5 rounded-full border border-slate-200 dark:border-slate-700">
-              จันทร์ - ศุกร์
-            </span>
+          <div className="flex flex-col gap-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
+                {headerTitle}
+              </h2>
+              <span className="hidden sm:inline-block text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 px-2 py-0.5 rounded-full border border-slate-200 dark:border-slate-700">
+                จันทร์ - ศุกร์
+              </span>
+            </div>
+
+            {/* Academic Week Indicator & Quick Week Jump */}
+            {semester && (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                {calendarView === 'month' && (
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold border ${
+                      monthWeekRange
+                        ? 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800'
+                        : 'bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'
+                    }`}
+                  >
+                    <CalendarRange className="w-3 h-3" />
+                    {monthWeekRange ? (
+                      <span>
+                        {monthWeekRange.min === monthWeekRange.max
+                          ? `สัปดาห์ที่ ${monthWeekRange.min}`
+                          : `สัปดาห์ที่ ${monthWeekRange.min}–${monthWeekRange.max}`}{' '}
+                        / {monthWeekRange.total}
+                      </span>
+                    ) : (
+                      <span>นอกช่วงภาคเรียน</span>
+                    )}
+                  </span>
+                )}
+
+                {calendarView === 'week' && currentWeekInfo && (
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold border ${
+                      currentWeekInfo.isInSemester
+                        ? 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800'
+                        : 'bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'
+                    }`}
+                  >
+                    <CalendarRange className="w-3 h-3" />
+                    <span>
+                      {currentWeekInfo.isInSemester
+                        ? formatThaiWeekRange(currentWeekInfo.weekStartStr, currentWeekInfo.weekEndStr)
+                        : 'นอกช่วงภาคเรียน'}
+                    </span>
+                  </span>
+                )}
+
+                {calendarView === 'day' && currentWeekInfo && (
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold border ${
+                      currentWeekInfo.isInSemester && currentWeekInfo.isDateInSemester
+                        ? 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800'
+                        : 'bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'
+                    }`}
+                  >
+                    <CalendarRange className="w-3 h-3" />
+                    <span>
+                      {currentWeekInfo.isInSemester && currentWeekInfo.isDateInSemester
+                        ? `สัปดาห์ที่ ${currentWeekInfo.weekNumber} / ${currentWeekInfo.totalWeeks}`
+                        : 'นอกช่วงภาคเรียน'}
+                    </span>
+                  </span>
+                )}
+
+                {semesterWeeks.length > 0 && (
+                  <select
+                    aria-label="เลือกสัปดาห์ของภาคเรียน"
+                    value={currentWeekInfo?.isInSemester ? String(currentWeekInfo.weekNumber) : ''}
+                    onChange={(e) => handleJumpToWeek(e.target.value)}
+                    className="px-2 py-0.5 rounded-lg text-[11px] font-medium bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:border-indigo-300 focus:outline-none focus:ring-1 focus:ring-indigo-500 max-w-[230px]"
+                  >
+                    <option value="">
+                      ข้ามไปสัปดาห์... ({semesterWeeks.length} สัปดาห์)
+                    </option>
+                    {semesterWeeks.map((w) => (
+                      <option key={w.weekNumber} value={String(w.weekNumber)}>
+                        สัปดาห์ที่ {w.weekNumber} ({formatThaiWeekRange(w.startDateStr, w.endDateStr)})
+                        {w.isFirstWeek ? ' · เปิดเทอม' : w.isLastWeek ? ' · ปิดเทอม' : ''}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -359,11 +494,13 @@ export default function TeachingCalendar({
         <MonthView
           year={currentYear}
           month={currentMonth}
+          semester={semester}
           sessionsMap={monthSessionsMap}
           multiDayEventsMap={monthMultiDayEventsMap}
           shortNotes={shortNotes}
           onSelectSession={handleSelectSession}
           onSelectDate={handleSelectDate}
+          onSelectWeek={handleSelectWeek}
           onEditMultiDayEvent={handleEditMultiDayEvent}
           onEditShortNote={onOpenEditShortNote}
         />
@@ -372,6 +509,7 @@ export default function TeachingCalendar({
       {calendarView === 'week' && (
         <WeekView
           currentDate={currentDate}
+          semester={semester}
           sessionsMap={monthSessionsMap}
           multiDayEventsMap={monthMultiDayEventsMap}
           shortNotes={shortNotes}
@@ -385,6 +523,7 @@ export default function TeachingCalendar({
       {calendarView === 'day' && (
         <DayView
           dateStr={currentDateStr}
+          semester={semester}
           sessions={daySessions}
           multiDayEvents={dayMultiDayEvents}
           shortNotes={shortNotes}

@@ -1,6 +1,11 @@
 import React from 'react';
 import { Plus, AlertCircle, Ban, Clock, Flag } from 'lucide-react';
-import { getSchoolWeekMonthGrid, toDateString } from '../../utils/dateUtils';
+import {
+  getSchoolWeekMonthGrid,
+  getSemesterWeekInfo,
+  formatThaiWeekRange,
+  toDateString
+} from '../../utils/dateUtils';
 import { getColorById } from '../../utils/colors';
 import { getMoodLevel } from '../../utils/moodConfig';
 
@@ -15,22 +20,34 @@ const SCHOOL_WEEKDAY_NAMES = [
 export default function MonthView({
   year,
   month,
+  semester,
   sessionsMap = {},
   multiDayEventsMap = {},
   shortNotes = [],
   onSelectSession,
   onSelectDate,
+  onSelectWeek,
   onEditMultiDayEvent,
   onEditShortNote,
 }) {
   const gridDays = getSchoolWeekMonthGrid(year, month);
   const todayStr = toDateString(new Date());
 
+  // Group flat 5-day-per-week array into week rows
+  const weeks = [];
+  for (let i = 0; i < gridDays.length; i += 5) {
+    weeks.push(gridDays.slice(i, i + 5));
+  }
+
   return (
     <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
       
-      {/* 5-Day Weekday Header (Monday - Friday) */}
-      <div className="grid grid-cols-5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/50">
+      {/* Week Column + 5-Day Weekday Header (Monday - Friday) */}
+      <div className="grid grid-cols-[44px_repeat(5,minmax(0,1fr))] sm:grid-cols-[78px_repeat(5,minmax(0,1fr))] border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/50 divide-x divide-slate-200 dark:divide-slate-800">
+        <div className="py-2 sm:py-2.5 px-1 text-center text-[10px] sm:text-xs font-bold text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+          <span className="sm:hidden">ส.</span>
+          <span className="hidden sm:inline">สัปดาห์</span>
+        </div>
         {SCHOOL_WEEKDAY_NAMES.map((w, idx) => (
           <div key={idx} className="py-2 sm:py-2.5 text-center text-xs font-bold text-slate-700 dark:text-slate-300">
             <span className={w.color}>
@@ -41,47 +58,157 @@ export default function MonthView({
         ))}
       </div>
 
-      {/* Days Grid: 5 Columns */}
-      <div className="grid grid-cols-5 divide-x divide-y divide-slate-200 dark:divide-slate-800 border-b border-slate-200 dark:border-slate-800">
-        {gridDays.map((dayObj, index) => {
-          const sessions = sessionsMap[dayObj.dateString] || [];
-          const multiDayEvents = multiDayEventsMap[dayObj.dateString] || [];
-          const isToday = dayObj.dateString === todayStr;
+      {/* Weeks Rows: Week Number Cell + 5 Day Columns */}
+      <div className="divide-y divide-slate-200 dark:divide-slate-800">
+        {weeks.map((week, weekIdx) => {
+          const weekStartStr = week[0]?.dateString;
+          const weekEndStr = week[week.length - 1]?.dateString;
+          const weekInfo = getSemesterWeekInfo(weekStartStr, semester);
+          const isCurrentWeek = week.some((d) => d.dateString === todayStr);
+          const weekRangeLabel = formatThaiWeekRange(weekStartStr, weekEndStr);
 
           return (
             <div
-              key={index}
-              className={`min-h-[100px] sm:min-h-[145px] p-1 sm:p-2 flex flex-col transition-colors group relative ${
-                !dayObj.isCurrentMonth
-                  ? 'bg-slate-50/40 dark:bg-slate-950/40 text-slate-400 dark:text-slate-600'
-                  : 'bg-white dark:bg-slate-900 hover:bg-slate-50/70 dark:hover:bg-slate-850'
-              }`}
+              key={weekStartStr || weekIdx}
+              className="grid grid-cols-[44px_repeat(5,minmax(0,1fr))] sm:grid-cols-[78px_repeat(5,minmax(0,1fr))] divide-x divide-slate-200 dark:divide-slate-800"
             >
-              {/* Day Number and Quick Action */}
-              <div className="flex items-center justify-between mb-1">
-                <span
-                  className={`w-6 h-6 flex items-center justify-center text-xs font-semibold rounded-full ${
-                    isToday
-                      ? 'bg-indigo-600 text-white shadow-sm font-bold'
-                      : dayObj.isCurrentMonth
-                      ? 'text-slate-800 dark:text-slate-200'
-                      : 'text-slate-400 dark:text-slate-600'
-                  }`}
-                >
-                  {dayObj.dayNumber}
-                </span>
+              {/* Academic Week Number Cell */}
+              <button
+                type="button"
+                onClick={() => onSelectWeek?.(weekStartStr)}
+                title={
+                  weekInfo?.isInSemester
+                    ? `สัปดาห์ที่ ${weekInfo.weekNumber}/${weekInfo.totalWeeks} (${weekRangeLabel}) — คลิกเพื่อดูมุมมองรายสัปดาห์`
+                    : `สัปดาห์ ${weekRangeLabel} (นอกช่วงภาคเรียน) — คลิกเพื่อดูมุมมองรายสัปดาห์`
+                }
+                className={`p-1 sm:p-2 flex flex-col items-center justify-center text-center transition-colors group/week ${
+                  weekInfo?.isInSemester
+                    ? isCurrentWeek
+                      ? 'bg-indigo-50/90 dark:bg-indigo-950/50 hover:bg-indigo-100/80 dark:hover:bg-indigo-900/50'
+                      : 'bg-slate-50/70 dark:bg-slate-800/30 hover:bg-indigo-50/60 dark:hover:bg-indigo-950/30'
+                    : 'bg-slate-50/40 dark:bg-slate-950/40 hover:bg-slate-100/60 dark:hover:bg-slate-900/50 text-slate-400 dark:text-slate-600'
+                }`}
+              >
+                {weekInfo?.isInSemester ? (
+                  <>
+                    {/* Mobile compact display */}
+                    <div className="sm:hidden flex flex-col items-center leading-tight">
+                      <span
+                        className={`text-xs font-extrabold ${
+                          isCurrentWeek
+                            ? 'text-indigo-600 dark:text-indigo-300'
+                            : 'text-slate-800 dark:text-slate-200'
+                        }`}
+                      >
+                        ส.{weekInfo.weekNumber}
+                      </span>
+                      <span className="text-[9px] text-slate-400 dark:text-slate-500">
+                        /{weekInfo.totalWeeks}
+                      </span>
+                    </div>
 
-                {/* Quick Add Button on Hover */}
-                {dayObj.isCurrentMonth && (
-                  <button
-                    onClick={() => onSelectDate(dayObj.dateString)}
-                    title="บันทึกกิจกรรมหรือสอนชดเชยในวันนี้"
-                    className="opacity-0 group-hover:opacity-100 p-0.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-400 hover:text-indigo-600 transition-opacity"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                  </button>
+                    {/* Desktop display */}
+                    <div className="hidden sm:flex flex-col items-center gap-0.5">
+                      <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 group-hover/week:text-indigo-600 dark:group-hover/week:text-indigo-400 transition-colors">
+                        สัปดาห์ที่
+                      </span>
+                      <div className="flex items-baseline gap-0.5">
+                        <span
+                          className={`text-lg font-extrabold leading-none ${
+                            isCurrentWeek
+                              ? 'text-indigo-600 dark:text-indigo-300'
+                              : 'text-slate-800 dark:text-slate-100'
+                          }`}
+                        >
+                          {weekInfo.weekNumber}
+                        </span>
+                        <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500">
+                          /{weekInfo.totalWeeks}
+                        </span>
+                      </div>
+                      {weekInfo.isFirstWeek && (
+                        <span className="mt-0.5 px-1.5 py-0.2 rounded-full text-[9px] font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                          เปิดเทอม
+                        </span>
+                      )}
+                      {weekInfo.isLastWeek && (
+                        <span className="mt-0.5 px-1.5 py-0.2 rounded-full text-[9px] font-bold bg-rose-100 text-rose-700 dark:bg-rose-950/80 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                          ปิดเทอม
+                        </span>
+                      )}
+                      {isCurrentWeek && !weekInfo.isFirstWeek && !weekInfo.isLastWeek && (
+                        <span className="mt-0.5 px-1.5 py-0.2 rounded-full text-[9px] font-bold bg-indigo-600 text-white">
+                          สัปดาห์นี้
+                        </span>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex flex-col items-center">
+                    <span className="sm:hidden text-xs font-medium">-</span>
+                    <span className="hidden sm:inline text-[10px] font-medium leading-tight">
+                      {semester ? 'นอกเทอม' : '-'}
+                    </span>
+                  </div>
                 )}
-              </div>
+              </button>
+
+              {/* 5 School Day Cells */}
+              {week.map((dayObj, dayIdx) => {
+                const sessions = sessionsMap[dayObj.dateString] || [];
+                const multiDayEvents = multiDayEventsMap[dayObj.dateString] || [];
+                const isToday = dayObj.dateString === todayStr;
+                const isSemesterStart = semester?.startDate === dayObj.dateString;
+                const isSemesterEnd = semester?.endDate === dayObj.dateString;
+                const isOutOfSemester =
+                  semester && (dayObj.dateString < semester.startDate || dayObj.dateString > semester.endDate);
+
+                return (
+                  <div
+                    key={dayObj.dateString || dayIdx}
+                    className={`min-h-[100px] sm:min-h-[145px] p-1 sm:p-2 flex flex-col transition-colors group relative ${
+                      !dayObj.isCurrentMonth || isOutOfSemester
+                        ? 'bg-slate-50/40 dark:bg-slate-950/40 text-slate-400 dark:text-slate-600'
+                        : 'bg-white dark:bg-slate-900 hover:bg-slate-50/70 dark:hover:bg-slate-850'
+                    }`}
+                  >
+                    {/* Day Number and Quick Action */}
+                    <div className="flex items-center justify-between mb-1 gap-1">
+                      <div className="flex items-center gap-1 min-w-0">
+                        <span
+                          className={`w-6 h-6 shrink-0 flex items-center justify-center text-xs font-semibold rounded-full ${
+                            isToday
+                              ? 'bg-indigo-600 text-white shadow-sm font-bold'
+                              : dayObj.isCurrentMonth && !isOutOfSemester
+                              ? 'text-slate-800 dark:text-slate-200'
+                              : 'text-slate-400 dark:text-slate-600'
+                          }`}
+                        >
+                          {dayObj.dayNumber}
+                        </span>
+                        {isSemesterStart && (
+                          <span className="hidden sm:inline-block px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 truncate">
+                            เปิดเทอม
+                          </span>
+                        )}
+                        {isSemesterEnd && (
+                          <span className="hidden sm:inline-block px-1.5 py-0.2 rounded text-[9px] font-bold bg-rose-100 text-rose-700 dark:bg-rose-950/80 dark:text-rose-300 border border-rose-200 dark:border-rose-800 truncate">
+                            ปิดเทอม
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Quick Add Button on Hover */}
+                      {dayObj.isCurrentMonth && (
+                        <button
+                          onClick={() => onSelectDate(dayObj.dateString)}
+                          title="บันทึกกิจกรรมหรือสอนชดเชยในวันนี้"
+                          className="opacity-0 group-hover:opacity-100 p-0.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-400 hover:text-indigo-600 transition-opacity shrink-0"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
 
               {/* Multi-Day Event Banners for this day */}
               {multiDayEvents.length > 0 && (
@@ -223,6 +350,9 @@ export default function MonthView({
                 )}
               </div>
 
+            </div>
+          );
+        })}
             </div>
           );
         })}

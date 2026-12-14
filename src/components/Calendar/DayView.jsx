@@ -1,11 +1,12 @@
 import React from 'react';
-import { Plus, Clock, MapPin, Users, AlertCircle, Edit3, Flag, FileText, Check, Target, Package, BookCheck } from 'lucide-react';
-import { formatThaiDate } from '../../utils/dateUtils';
+import { Plus, Clock, MapPin, Users, AlertCircle, Edit3, Flag, FileText, Check, Target, Package, BookCheck, CalendarRange } from 'lucide-react';
+import { formatThaiDate, getSemesterWeekInfo } from '../../utils/dateUtils';
 import { getColorById } from '../../utils/colors';
 import { getMoodLevel } from '../../utils/moodConfig';
 
 export default function DayView({
   dateStr,
+  semester,
   sessions = [],
   multiDayEvents = [],
   shortNotes = [],
@@ -16,14 +17,43 @@ export default function DayView({
   onEditShortNote,
   onToggleCompleteShortNote,
 }) {
+  const weekInfo = getSemesterWeekInfo(dateStr, semester);
+  const isSemesterStart = semester?.startDate === dateStr;
+  const isSemesterEnd = semester?.endDate === dateStr;
+
   return (
     <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm p-6 space-y-6">
       
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
         <div>
-          <div className="text-sm font-semibold text-indigo-600 dark:text-indigo-400">
-            ตารางสอนประจำวัน
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-semibold text-indigo-600 dark:text-indigo-400">
+              ตารางสอนประจำวัน
+            </span>
+            {weekInfo?.isInSemester ? (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                <CalendarRange className="w-3.5 h-3.5" />
+                <span>
+                  สัปดาห์ที่ {weekInfo.weekNumber} / {weekInfo.totalWeeks}
+                  {!weekInfo.isDateInSemester ? ' (นอกวันเปิด-ปิดภาคเรียน)' : ''}
+                </span>
+              </span>
+            ) : semester ? (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
+                นอกช่วงภาคเรียน
+              </span>
+            ) : null}
+            {isSemesterStart && (
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                วันเปิดภาคเรียน
+              </span>
+            )}
+            {isSemesterEnd && (
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700 dark:bg-rose-950/80 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                วันปิดภาคเรียน
+              </span>
+            )}
           </div>
           <h2 className="text-2xl font-bold text-slate-900 dark:text-white mt-0.5">
             {formatThaiDate(dateStr, 'withDay')}
