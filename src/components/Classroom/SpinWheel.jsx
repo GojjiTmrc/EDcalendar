@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { secureRandomInt } from '../../utils/rosterUtils';
-import { playTick, playWinFanfare } from '../../utils/classroomGameAudio';
+import { playSpin, playWinFanfare } from '../../utils/classroomGameAudio';
 
 const COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ef4444', '#06b6d4', '#a855f7', '#84cc16', '#ec4899'];
 const SPIN_MS = 5200;
@@ -34,10 +34,14 @@ export default function SpinWheel({ items, volume = 60, onSpinStart, onResult })
   const [spinning, setSpinning] = useState(false);
   const timersRef = useRef([]);
   const rotationRef = useRef(0);
+  const stopSoundRef = useRef(null);
 
   useEffect(() => {
     const timers = timersRef.current;
-    return () => timers.forEach((t) => clearTimeout(t));
+    return () => {
+      timers.forEach((t) => clearTimeout(t));
+      stopSoundRef.current?.();
+    };
   }, []);
 
   const n = items.length;
@@ -64,11 +68,12 @@ export default function SpinWheel({ items, volume = 60, onSpinStart, onResult })
     const crossings = Math.floor(delta / step);
     const maxTicks = 70;
     const every = Math.max(1, Math.ceil(crossings / maxTicks));
+    const tickTimes = [];
     for (let k = 1; k <= crossings; k += every) {
       const p = k / crossings;
-      const t = (1 - Math.pow(1 - p, 1 / 3)) * SPIN_MS;
-      timersRef.current.push(setTimeout(() => playTick(volume), t));
+      tickTimes.push((1 - Math.pow(1 - p, 1 / 3)) * SPIN_MS);
     }
+    stopSoundRef.current = playSpin({ tickTimes, spinMs: SPIN_MS, volume });
 
     timersRef.current.push(
       setTimeout(() => {

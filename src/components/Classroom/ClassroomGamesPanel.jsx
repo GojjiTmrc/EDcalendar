@@ -1,7 +1,8 @@
 import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Users, Timer, RotateCcw, Shuffle, Eye, EyeOff, Settings2, Dices } from 'lucide-react';
+import { X, Users, Timer, RotateCcw, Shuffle, Eye, EyeOff, Settings2, Dices, Search } from 'lucide-react';
 import SpinWheel from './SpinWheel';
+import useShuffleFlight from './useShuffleFlight';
 import {
   displayName,
   fullDisplayName,
@@ -111,6 +112,31 @@ export default function ClassroomGamesPanel({
   const [groupValue, setGroupValue] = useState(4);
   const [groupMethod, setGroupMethod] = useState('random');
   const [groupResult, setGroupResult] = useState([]);
+  const [query, setQuery] = useState('');
+  const groupGridRef = useRef(null);
+  const groupButtonRef = useRef(null);
+  const captureNames = useShuffleFlight(groupGridRef, groupButtonRef, groupResult, tab, volume);
+
+  // Name search inside the group result
+  const q = query.trim().toLowerCase();
+  const matches = (s) => {
+    if (!q) return false;
+    if (/^\d+$/.test(q)) return String(s.number) === q;
+    return [labelOf(s), s.nickname, `${s.firstName || ''} ${s.lastName || ''}`].some((v) =>
+      (v || '').toLowerCase().includes(q)
+    );
+  };
+  const found = q
+    ? groupResult.flatMap((members, gi) => members.filter(matches).map((s) => ({ s, gi })))
+    : [];
+
+  const handleSearch = (value) => {
+    setQuery(value);
+    // Bring the first hit into view once it has been highlighted
+    requestAnimationFrame(() => {
+      groupGridRef.current?.querySelector('[data-hit]')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    });
+  };
 
   // Order draw state
   const [orderList, setOrderList] = useState([]);
@@ -131,8 +157,8 @@ export default function ClassroomGamesPanel({
   };
 
   const handleMakeGroups = () => {
+    captureNames();
     setGroupResult(makeGroups(present, { mode: groupMode, value: groupValue, method: groupMethod }));
-    playPop(volume);
   };
 
   const handleDrawOrder = () => {
@@ -389,6 +415,7 @@ export default function ClassroomGamesPanel({
                     </div>
                   </div>
                   <button
+                    ref={groupButtonRef}
                     type="button"
                     onClick={handleMakeGroups}
                     disabled={present.length === 0}
@@ -400,23 +427,75 @@ export default function ClassroomGamesPanel({
                 </div>
 
                 {groupResult.length > 0 && (
-                  <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
-                    {groupResult.map((members, gi) => (
-                      <div key={gi} className="p-4 rounded-2xl bg-slate-900 border border-slate-800">
-                        <div className="flex items-center justify-between mb-2">
-                          <div className="font-extrabold text-indigo-300">กลุ่ม {gi + 1}</div>
-                          <div className="text-[11px] text-slate-500">{members.length} คน</div>
-                        </div>
-                        <ul className="space-y-1">
-                          {members.map((s) => (
-                            <li key={s.id} className="text-base font-semibold text-slate-100">
-                              {labelOf(s)}
-                            </li>
-                          ))}
-                        </ul>
+                  <>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <div className="relative w-full sm:w-72">
+                        <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="search"
+                          value={query}
+                          onChange={(e) => handleSearch(e.target.value)}
+                          onKeyDown={(e) => {
+                            // First ESC clears the search, the next one closes the panel
+                            if (e.key === 'Escape' && query) {
+                              e.stopPropagation();
+                              setQuery('');
+                            }
+                          }}
+                          placeholder="ค้นหาชื่อ หรือเลขที่"
+                          aria-label="ค้นหาชื่อในกลุ่ม"
+                          className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-amber-400"
+                        />
                       </div>
-                    ))}
-                  </div>
+                      {q && (
+                        <div className="text-sm text-slate-300" role="status">
+                          {found.length === 0
+                            ? 'ไม่พบชื่อนี้ในกลุ่ม'
+                            : found.length === 1
+                              ? `${labelOf(found[0].s)} อยู่กลุ่ม ${found[0].gi + 1}`
+                              : `พบ ${found.length} คน`}
+                        </div>
+                      )}
+                    </div>
+
+                    <div ref={groupGridRef} className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                      {groupResult.map((members, gi) => {
+                        const hasHit = found.some((f) => f.gi === gi);
+                        return (
+                          <div
+                            key={gi}
+                            className={`p-4 rounded-2xl bg-slate-900 border transition-colors ${
+                              hasHit ? 'border-amber-400 ring-2 ring-amber-400/40' : 'border-slate-800'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between mb-2">
+                              <div className={`font-extrabold ${hasHit ? 'text-amber-300' : 'text-indigo-300'}`}>
+                                กลุ่ม {gi + 1}
+                              </div>
+                              <div className="text-[11px] text-slate-500">{members.length} คน</div>
+                            </div>
+                            <ul className="space-y-1">
+                              {members.map((s) => {
+                                const hit = matches(s);
+                                return (
+                                  <li
+                                    key={s.id}
+                                    data-sid={s.id}
+                                    data-hit={hit || undefined}
+                                    className={`text-base font-semibold rounded-lg px-2 -mx-2 transition-colors ${
+                                      hit ? 'bg-amber-400 text-slate-950' : q ? 'text-slate-600' : 'text-slate-100'
+                                    }`}
+                                  >
+                                    {labelOf(s)}
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </>
                 )}
               </div>
             )}
